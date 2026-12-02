@@ -42,13 +42,15 @@ import taskbridge
 
 MODEL = os.environ.get("MODEL_NAME", "claude-opus-5-5")
 MAX_EFFORT_MODELS = ("glm", "gpt-6", "deepseek-v4")
+EFFORT_MODELS = ("gemini", "glm", "gpt-oss", "gpt-6", "deepseek")
 env_effort = (os.environ.get("REASONING_EFFORT") or "").strip().lower()
-if env_effort in ("low", "medium", "high"):
+if env_effort in ("low", "medium", "high", "max"):
     EFFORT = env_effort
 else:
-    EFFORT = "high" if any(m in MODEL.lower() for m in MAX_EFFORT_MODELS) else "medium"
+    EFFORT = "max" if any(m in MODEL.lower() for m in MAX_EFFORT_MODELS) else "high"
 
 USE_CLAUDE_EXTRAS = "claude" in MODEL.lower()
+USE_REASONING_EFFORT = any(m in MODEL.lower() for m in EFFORT_MODELS)
 PASS_ONLY = re.compile(r"^[\s*_`#>]*PASS[\s*_`.!]*$", re.I)
 
 WRAP_UP_SEC = 240
@@ -170,7 +172,8 @@ class MCPServer(taskbridge.MCPClient):
             elif kind in ("resource", "resource_link"):
                 parts.append(json.dumps(item)[:RESULT_CHARS])
         if result.get("isError"):
-            return f"error: {result.get('error') or '\n'.join(parts) or 'MCP tool call failed'}"
+            joined = "\n".join(parts)
+            return f"error: {result.get('error') or joined or 'MCP tool call failed'}"
         return clip("\n".join(parts) or "ok (tool executed with no text output)")
 
 
@@ -276,6 +279,8 @@ async def run_tool(session: taskbridge.Session, fn: dict, mcp_reg: MCPRegistry) 
             path = args["path"]
             target = args["target"]
             replacement = args["replacement"]
+            if not target:
+                return "error: target must be a non-empty string."
             raw = await session.read_file(path)
             content = raw.decode("utf-8", "replace")
             if target not in content:
@@ -292,11 +297,17 @@ async def run_tool(session: taskbridge.Session, fn: dict, mcp_reg: MCPRegistry) 
             t_name = args.get("tool", "")
             t_args = args.get("arguments", {})
             if isinstance(t_args, str):
-                try:
-                    t_args = json.loads(t_args)
-                except Exception:
-                    pass
-            return await mcp_reg.execute_tool(s_name, t_name, t_args if isinstance(t_args, dict) else {})
+                stripped = t_args.strip()
+                if not stripped:
+                    t_args = {}
+                else:
+                    try:
+                        t_args = json.loads(stripped)
+                    except ValueError as exc:
+                        return f"error: invalid JSON in arguments ({exc}); provide a JSON object"
+            if not isinstance(t_args, dict):
+                return "error: arguments must decode to a JSON object"
+            return await mcp_reg.execute_tool(s_name, t_name, t_args)
         return f"error: unknown tool {name}"
     except Exception as exc:
         return f"error: {type(exc).__name__}: {exc}"
@@ -344,16 +355,24 @@ def conversation(system: str, session: taskbridge.Session, prompt: str) -> list[
     ]
 
 
-async def agent(session: taskbridge.Session, messages: list[dict], tools: list[dict], until: float, mcp_reg: MCPRegistry, final: bool = False) -> str:
-    global USE_CLAUDE_EXTRAS
+async def agent(
+    session: taskbridge.Session,
+    messages: list[dict],
+    tools: list[dict],
+    until: float,
+    mcp_reg: MCPRegistry,
+    final: bool = False,
+    wrap_up_sec: float = WRAP_UP_SEC,
+) -> str:
+    global USE_CLAUDE_EXTRAS, USE_REASONING_EFFORT
     nudges, head, waits = 0, "", iter(RETRY_WAITS)
     while True:
         left = session.time_left()
-        wrap_up = left is not None and left <= until + WRAP_UP_SEC
-        call_tools = [] if wrap_up else tools
-        kwargs = {
+        wrap_up = left is not None and left <= until
+        send_messages = messages + ([WRAP_UP] if wrap_up and messages[-1:] != [WRAP_UP] else [])
+        kwargs: dict[str, Any] = {
             "model": MODEL,
-            "messages": marked(messages + ([WRAP_UP] if wrap_up else [])),
+            "messages": marked(send_messages),
             "max_tokens": MAX_OUTPUT_TOKENS,
         }
         if wrap_up:
@@ -362,27 +381,45 @@ async def agent(session: taskbridge.Session, messages: list[dict], tools: list[d
                 kwargs["tool_choice"] = "none"
         elif tools:
             kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
 
         if "claude" in MODEL.lower():
             if USE_CLAUDE_EXTRAS:
                 kwargs["extra_body"] = {
                     "thinking": {"type": "adaptive"},
-                    "output_config": {"effort": "high"},
+                    "output_config": {"effort": EFFORT if EFFORT in ("low", "medium", "high", "max") else "high"},
                 }
-        elif "gemini" in MODEL.lower() or "gemma" in MODEL.lower():
-            kwargs["reasoning_effort"] = "high"
-        elif EFFORT in ("low", "medium", "high"):
-            kwargs["reasoning_effort"] = EFFORT
+        elif USE_REASONING_EFFORT:
+            if "gemini" in MODEL.lower() or "gpt-oss" in MODEL.lower():
+                kwargs["reasoning_effort"] = "high" if EFFORT == "max" else EFFORT
+            elif EFFORT in ("low", "medium", "high", "max"):
+                kwargs["reasoning_effort"] = EFFORT
+
+        if left is None:
+            per_call = 1800.0
+        elif wrap_up:
+            per_call = min(float(wrap_up_sec), max(10.0, left - 5.0))
+        else:
+            per_call = min(1800.0, max(10.0, left - until))
 
         try:
-            left = session.time_left()
-            per_call = 1800.0 if left is None else max(60.0, min(1800.0, left - 30.0))
-            res = await client.chat.completions.create(**kwargs, timeout=per_call)
+            res = await asyncio.wait_for(
+                client.chat.completions.create(**kwargs, timeout=per_call),
+                timeout=per_call + 5.0,
+            )
             waits = iter(RETRY_WAITS)
+        except asyncio.TimeoutError:
+            if wrap_up:
+                return head
+            continue
         except openai.BadRequestError as exc:
             if USE_CLAUDE_EXTRAS and re.search(r"thinking|output_config|effort|signature|extra_body", str(exc), re.I):
                 USE_CLAUDE_EXTRAS = False
                 await session.log(f"Gateway rejected thinking parameters ({exc}); retrying call without extra_body")
+                continue
+            if USE_REASONING_EFFORT and re.search(r"reasoning_effort", str(exc), re.I):
+                USE_REASONING_EFFORT = False
+                await session.log(f"Gateway rejected reasoning_effort ({exc}); retrying call without it")
                 continue
             if await recover(session, messages, exc, waits, until):
                 continue
@@ -402,10 +439,10 @@ async def agent(session: taskbridge.Session, messages: list[dict], tools: list[d
         if res.usage:
             u = res.usage
             cached = getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", 0) or 0
-            session.send_usage(
+            await session.usage(
                 model=MODEL,
-                input_tokens=u.prompt_tokens,
-                output_tokens=u.completion_tokens,
+                input_tokens=u.prompt_tokens or 0,
+                output_tokens=u.completion_tokens or 0,
                 cache_read_tokens=cached,
             )
 
@@ -436,8 +473,9 @@ async def agent(session: taskbridge.Session, messages: list[dict], tools: list[d
                 "content": content,
             })
 
-        if left is not None:
-            mins_left = int((session.time_left() - until) // 60)
+        now_left = session.time_left()
+        if now_left is not None:
+            mins_left = max(0, int((now_left - until) // 60))
             messages[-1]["content"] += f"\n[{mins_left} minutes remaining for this step]"
 
 
@@ -446,11 +484,12 @@ async def inspect_deliverables(session: taskbridge.Session) -> str:
     command = (
         "find . -maxdepth 6 -type f \\( -name '*.xlsx' -o -name '*.xlsm' "
         "-o -name '*.dxf' -o -name '*.dwg' -o -name '*.ifc' -o -name '*.docx' "
-        "-o -name '*.pdf' -o -name '*.zip' -o -name '*.csv' -o -name '*.md' \\) "
+        "-o -name '*.pdf' -o -name '*.zip' -o -name '*.csv' -o -name '*.md' "
+        "-o -name '*.txt' -o -name '*.py' \\) "
         "-printf '%s\\t%p\\n' 2>/dev/null | sort -nr | head -n 40"
     )
     try:
-        res = await session.exec(command)
+        res = await session.exec(command, timeout_sec=15)
     except Exception as exc:
         return f"Inspection error: {exc}"
     output = (res.get("output") or "").strip()
@@ -477,6 +516,10 @@ async def inspect_deliverables(session: taskbridge.Session) -> str:
 
 async def solve(session: taskbridge.Session) -> str:
     total = session.time_left()
+    # Scale reserves for short smoke/MCP runs (420s/600s) while keeping full
+    # 240s wrap-up and 120s minimum step margins on 6-hour tasks.
+    wrap_sec = 0.0 if total is None else min(float(WRAP_UP_SEC), total * 0.15)
+    min_step = 0.0 if total is None else min(float(MIN_STEP_SEC), total * 0.15)
 
     # Step 0: Auto-discover and connect task MCP servers
     mcp_reg = MCPRegistry(session)
@@ -492,10 +535,17 @@ async def solve(session: taskbridge.Session) -> str:
         active_read_only.append(mcp_find_tool)
 
     task = session.instruction
+    if mcp_reg.tools:
+        tool_list = ", ".join(sorted(mcp_reg.tools))
+        task = f"{task}\n\n## Available Task MCP Tools\nUse mcp_find / mcp_call to inspect and invoke: {tool_list}"
     await session.log(f"Starting Stage 2 Task Execution: {task[:200]}...")
 
-    # Phase 1: Architect Planner (capped planning share; unused time stays with the worker)
-    plan_until = 0.0 if total is None else min(total * (1.0 - PLAN_SHARE), max(total - WRAP_UP_SEC - 300, total * 0.5))
+    # Phase 1: Architect Planner (capped share; unused time stays with the worker)
+    if total is None:
+        plan_until = 0.0
+    else:
+        plan_budget = max(total * PLAN_SHARE, min(total * 0.25, 180.0))
+        plan_until = max(wrap_sec, total - plan_budget)
     try:
         plan = await agent(
             session,
@@ -503,17 +553,26 @@ async def solve(session: taskbridge.Session) -> str:
             active_read_only,
             plan_until,
             mcp_reg,
+            wrap_up_sec=wrap_sec,
         )
         await session.log(f"Architecture Plan established ({len(plan)} chars). Unused planning time remains available to the worker.")
     except Exception as exc:
         await session.log(f"Planner failed ({exc}); worker proceeds directly from task text")
         plan = "(No plan available. Derive all deliverables directly from the task instructions.)"
 
-    # Phase 2: Engineering Worker (runs until the fixed verifier reserve remains)
-    worker_until = 0.0 if total is None else max(0.0, total * CHECK_SHARE)
+    # Phase 2: Engineering Worker (runs until the verifier reserve threshold)
+    worker_until = 0.0 if total is None else max(wrap_sec, total * CHECK_SHARE)
     work = conversation(WORKER_PROMPT, session, f"{task}\n\n## Engineering Work Plan\n{plan}")
     try:
-        summary = await agent(session, work, active_tools, worker_until, mcp_reg, final=True)
+        summary = await agent(
+            session,
+            work,
+            active_tools,
+            worker_until,
+            mcp_reg,
+            final=True,
+            wrap_up_sec=wrap_sec,
+        )
     except Exception as work_err:
         await session.log(f"Worker phase exception ({work_err}); falling back to final message")
         summary = getattr(session, "final_message", "") or ""
@@ -523,12 +582,12 @@ async def solve(session: taskbridge.Session) -> str:
     try:
         for r in range(MAX_FIX_ROUNDS):
             left = session.time_left()
-            if left is not None and left < WRAP_UP_SEC + MIN_STEP_SEC * 2:
+            if left is not None and left < wrap_sec + min_step:
                 await session.log(f"Remaining time ({left:.0f}s) insufficient for another audit round; proceeding to finalization.")
                 break
 
-            audit_budget = max(MIN_STEP_SEC, (left or 600) * 0.25)
-            audit_until = 0.0 if left is None else max(0.0, left - audit_budget - WRAP_UP_SEC)
+            audit_budget = max(min_step, ((left - wrap_sec) if left is not None else 600.0) * 0.25)
+            audit_until = 0.0 if left is None else max(wrap_sec, left - audit_budget)
             review_context = f"## Task Specification\n{task}\n\n## Work Plan\n{plan}\n\n## Engineer's Deliverable Summary\n{summary}"
             verdict = await agent(
                 session,
@@ -536,6 +595,7 @@ async def solve(session: taskbridge.Session) -> str:
                 active_read_only,
                 audit_until,
                 mcp_reg,
+                wrap_up_sec=wrap_sec,
             )
             await session.log(f"PE Reviewer Round {r+1} Verdict: {verdict[:300]}")
 
@@ -546,19 +606,38 @@ async def solve(session: taskbridge.Session) -> str:
                 await session.log("PE Quality Audit inconclusive; retaining verified deliverables.")
                 break
 
+            left_after_audit = session.time_left()
+            if left_after_audit is not None and left_after_audit < wrap_sec + min_step:
+                await session.log(f"Remaining time ({left_after_audit:.0f}s) insufficient for fix round; preserving deliverables.")
+                break
+
             work.append({
                 "role": "user",
                 "content": f"The Professional Engineer Auditor identified these specific gaps:\n{verdict}\n\nFix every listed defect, verify the output files on disk, and reply with your updated summary.",
             })
-            left_after_audit = session.time_left()
-            fix_until = 0.0 if left_after_audit is None else max(0.0, left_after_audit * 0.5 - WRAP_UP_SEC)
-            summary = await agent(session, work, active_tools, fix_until, mcp_reg, final=True) or summary
+            if left_after_audit is None:
+                fix_until = 0.0
+            elif r == MAX_FIX_ROUNDS - 1:
+                fix_until = wrap_sec
+            else:
+                fix_until = max(wrap_sec, left_after_audit * 0.5)
+            summary = await agent(
+                session,
+                work,
+                active_tools,
+                fix_until,
+                mcp_reg,
+                final=True,
+                wrap_up_sec=wrap_sec,
+            ) or summary
     except Exception as audit_err:
         await session.log(f"PE Quality Audit warning: {audit_err}; preserving worker deliverables.")
 
     # Phase 4: Pre-Flight Deliverable Verification
-    files_summary = await inspect_deliverables(session)
-    await session.log(f"Pre-Flight Deliverables Found:\n{files_summary}")
+    left_final = session.time_left()
+    if not session.cancelled.is_set() and (left_final is None or left_final >= 5.0):
+        files_summary = await inspect_deliverables(session)
+        await session.log(f"Pre-Flight Deliverables Found:\n{files_summary}")
 
     return summary or getattr(session, "final_message", "") or ""
 
