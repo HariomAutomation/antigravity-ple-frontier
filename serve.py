@@ -534,11 +534,29 @@ async def solve(session: taskbridge.Session) -> str:
         # Planner and verifier may discover MCP tools but must not mutate task state.
         active_read_only.append(mcp_find_tool)
 
-    task = session.instruction
-    if mcp_reg.tools:
+    base_task = session.instruction
+
+    def with_mcp_note(can_call: bool) -> str:
+        if not mcp_reg.tools:
+            return base_task
         tool_list = ", ".join(sorted(mcp_reg.tools))
-        task = f"{task}\n\n## Available Task MCP Tools\nUse mcp_find / mcp_call to inspect and invoke: {tool_list}"
-    await session.log(f"Starting Stage 2 Task Execution: {task[:200]}...")
+        if can_call:
+            guidance = (
+                "Use the `mcp_find(query)` function tool to inspect tool schemas, and the "
+                "`mcp_call(server, tool, arguments)` function tool to invoke them "
+                "(never run `mcp_call` in `bash`)."
+            )
+        else:
+            guidance = (
+                "Use ONLY the `mcp_find(query)` function tool in this read-only phase to inspect tool schemas. "
+                "`mcp_call` is NOT available in this phase (it is exposed as a function tool only in the Worker/fix phases) "
+                "and must NEVER be invoked in `bash`."
+            )
+        return f"{base_task}\n\n## Available Task MCP Tools\nDiscovered tools: {tool_list}\n{guidance}"
+
+    readonly_task = with_mcp_note(can_call=False)
+    worker_task = with_mcp_note(can_call=True)
+    await session.log(f"Starting Stage 2 Task Execution: {base_task[:200]}...")
 
     # Phase 1: Architect Planner (capped share; unused time stays with the worker)
     if total is None:
@@ -549,7 +567,7 @@ async def solve(session: taskbridge.Session) -> str:
     try:
         plan = await agent(
             session,
-            conversation(PLANNER_PROMPT, session, task),
+            conversation(PLANNER_PROMPT, session, readonly_task),
             active_read_only,
             plan_until,
             mcp_reg,
@@ -562,7 +580,7 @@ async def solve(session: taskbridge.Session) -> str:
 
     # Phase 2: Engineering Worker (runs until the verifier reserve threshold)
     worker_until = 0.0 if total is None else max(wrap_sec, total * CHECK_SHARE)
-    work = conversation(WORKER_PROMPT, session, f"{task}\n\n## Engineering Work Plan\n{plan}")
+    work = conversation(WORKER_PROMPT, session, f"{worker_task}\n\n## Engineering Work Plan\n{plan}")
     try:
         summary = await agent(
             session,
@@ -588,7 +606,7 @@ async def solve(session: taskbridge.Session) -> str:
 
             audit_budget = max(min_step, ((left - wrap_sec) if left is not None else 600.0) * 0.25)
             audit_until = 0.0 if left is None else max(wrap_sec, left - audit_budget)
-            review_context = f"## Task Specification\n{task}\n\n## Work Plan\n{plan}\n\n## Engineer's Deliverable Summary\n{summary}"
+            review_context = f"## Task Specification\n{readonly_task}\n\n## Work Plan\n{plan}\n\n## Engineer's Deliverable Summary\n{summary}"
             verdict = await agent(
                 session,
                 conversation(VERIFIER_PROMPT, session, review_context),
