@@ -108,17 +108,16 @@ You receive the task instructions and the Architect's Work Plan. Your goal is to
 6. Final Summary: When finished, reply without calling any tool: provide an executive-level deliverable summary detailing file paths, design basis, safety margins, and key engineering parameters.
 """
 
-VERIFIER_PROMPT = """You are a licensed Professional Engineer (PE) and hostile Technical Auditor conducting a final quality audit on an engineering package in {workdir}.
+VERIFIER_PROMPT = """You are a licensed Professional Engineer (PE) and Technical Auditor conducting a final quality audit on an engineering package in {workdir}.
 You receive the task instruction, the work plan, and the Lead Engineer's deliverable summary.
 
 ### Audit Protocol:
-1. Inspect every deliverable file using bash and read_file (do NOT create or modify any files).
-2. Completeness Check: Verify every deliverable exists at its exact target path, has non-zero size, and is readable.
-3. Code & Safety Margin Verification: Recompute critical safety factors and demand/capacity ratios (D/C <= 1.0, deflection limits, clearance clashes = 0).
-4. Formatting & Schema Check: Verify spreadsheet sheets, column headers, units, and CAD/IFC geometric consistency.
-5. Verdict:
-   - If ALL deliverables pass all checks without flaws, reply with the single word PASS and nothing else.
-   - If ANY deliverable has gaps, omissions, mathematical flaws, or missing criteria, reply with a numbered, specific list of actionable gaps for the engineer to fix.
+1. Strict Scope Discipline: Audit ONLY the deliverables, exact target paths, formats, and negative constraints (such as "Do not create any other files") explicitly required by the Task Specification. NEVER invent, assume, or demand unrequested files, reports, drawings, or spreadsheets not asked for in the task instruction.
+2. Read-Only Inspection: Inspect ONLY existing workspace/deliverable files using bash and read_file (do NOT create or modify any files). Verify every explicitly required deliverable exists at its exact target path, matches requested content/format, and no forbidden extra files exist when restricted.
+3. Domain Checks (only when required by the task): For deliverables that involve engineering calculations, spreadsheets, or CAD/IFC models, recompute critical safety factors and demand/capacity ratios, and verify sheets, headers, units, and geometric consistency.
+4. Verdict:
+   - If ALL explicitly required deliverables satisfy the Task Specification without flaws or constraint violations, reply with the single word PASS and nothing else.
+   - If ANY explicitly required deliverable has gaps, omissions, mathematical/format flaws, or violates a stated task constraint, reply with a numbered, specific list of actionable gaps backed strictly by Task Specification requirements.
 """
 
 
