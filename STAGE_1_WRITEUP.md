@@ -2,12 +2,12 @@
 
 **Kaggle Competition:** [Google - Agent Harness on Physical-Engineering's Last Exam](https://www.kaggle.com/competitions/physical-engineerings-last-exam)  
 **Project Repository:** [https://github.com/HariomAutomation/antigravity-ple-frontier](https://github.com/HariomAutomation/antigravity-ple-frontier)  
-**Branch & Verification Commits:** `main` (base harness `2f64c43`, 29/29 dev artifacts `9f3b586`, figures `130e01200a794a05489498b3eb4928f1f473aa4b`)  
+**Branch & Verification Commits:** `main` (base harness `2f64c43`, 29/29 dev artifacts `9f3b586`, figures `e5fe8bbc1e1b6226c4dab5ec8fb457e49f45e62a`)  
 **Stage 2 Target Model (`submission.yaml`):** `google-cloud/gemini-4-carbon` (`Gemini 4 Carbon`, `REASONING_EFFORT: "high"`)  
 **Local Dev & Judge Reproduction Model:** `gemini/gemini-3.1-flash-lite-preview`  
 **License:** Apache-2.0
 
-![Antigravity PE Frontier Cover](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/cover_image_ple_frontier.png)
+![Antigravity PE Frontier Cover](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/e5fe8bbc1e1b6226c4dab5ec8fb457e49f45e62a/figures/cover_image_ple_frontier.png)
 
 ---
 
@@ -25,12 +25,12 @@ We completed a full **29 / 29 dev-set evaluation** (`trials=1`, `EVAL_ENV_FILE` 
 
 ## 1. Harness Architecture (`serve.py`)
 
-![Figure 1: Antigravity PE Frontier Harness Architecture](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig1_harness_architecture.png)
+![Figure 1: Antigravity PE Frontier Harness Architecture](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/e5fe8bbc1e1b6226c4dab5ec8fb457e49f45e62a/figures/fig1_harness_architecture.png)
 
-`serve.py` implements an evaluation server (`taskbridge.py` WebSocket client/relay at `port 8765`) that decomposes each task into three time-bounded phases:
+`serve.py` implements an evaluation server (`taskbridge.run(solve)` listening on `$PORT`, defaulting to `8765`) that decomposes each task into three time-bounded phases:
 
 1. **Read-Only Planner (`PLAN_SHARE = 0.12`):**  
-   Receives read-only workspace inspection tools (`read_file`, `list_files`, `bash`, and read-only `mcp_find`) when remaining budget exceeds `30 s`, capped by `PLAN_SHARE = 0.12`. Its goal is to read transmittal notes, sheet indices, and deliverable path requirements (distinguishing governing revisions from superseded files) and emit a concise actionable plan without modifying task files. Unused planning time returns directly to the Worker.
+   Receives read-only workspace inspection tools (`bash`, `read_file`, and read-only `mcp_find`) when remaining budget exceeds `30 s`, capped by `PLAN_SHARE = 0.12`. Its goal is to read transmittal notes, sheet indices, and deliverable path requirements (distinguishing governing revisions from superseded files) and emit a concise actionable plan without modifying task files. Unused planning time returns directly to the Worker.
 2. **Engineering Worker:**  
    Executes calculations via Python scripts in `bash`, interacts with domain MCP services (`MCPRegistry` via `mcp_find` / `mcp_call` when MCP servers are present), writes deliverables to exact task-requested paths, and enforces `ifcopenshell.validate.validate(f, logger, express_rules=True)` plus non-empty `Name` checks when authoring `.ifc` files.
 3. **PE Verifier Audit & Fix Loop (`CHECK_SHARE = 0.25`, `MAX_FIX_ROUNDS = 2`):**  
@@ -47,7 +47,7 @@ We completed a full **29 / 29 dev-set evaluation** (`trials=1`, `EVAL_ENV_FILE` 
 
 All 29 dev tasks ran end-to-end with Docker isolation (`trials=1`, `NO_NETWORK` agent sandbox + local egress proxy + task-specific MCP servers where defined) on **`gemini/gemini-3.1-flash-lite-preview`**.
 
-![Figure 2: Dev-Set Efficiency and Score Distribution](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig2_score_cost_pareto.png)
+![Figure 2: Dev-Set Efficiency and Score Distribution](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/e5fe8bbc1e1b6226c4dab5ec8fb457e49f45e62a/figures/fig2_score_cost_pareto.png)
 
 ### A. Summary Metrics
 
@@ -113,7 +113,7 @@ All 29 dev tasks ran end-to-end with Docker isolation (`trials=1`, `NO_NETWORK` 
 
 ## 3. Observed Failure Analysis & Stage 2 Engineering Insights
 
-![Figure 3: Verified Outcome Breakdown Across All 29 Dev Tasks](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig3_failure_breakdown.png)
+![Figure 3: Verified Outcome Breakdown Across All 29 Dev Tasks](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/e5fe8bbc1e1b6226c4dab5ec8fb457e49f45e62a/figures/fig3_failure_breakdown.png)
 
 Running the full 29-task benchmark on a lightweight local model exposed four concrete failure patterns and harness improvement opportunities:
 
@@ -133,4 +133,4 @@ Running the full 29-task benchmark on a lightweight local model exposed four con
 - **Dev vs. Stage 2 Model Disclosure:** Local dev evaluations require a locally reachable API endpoint; hosted `google-cloud/*` endpoints (`google-cloud/gemini-4-carbon`) are only callable inside the competition's evaluation server. Accordingly, all 29 dev-set metrics and exported artifacts above were produced using `gemini/gemini-3.1-flash-lite-preview` (`JUDGE_*` unset), and `submission.yaml` was updated to **`google-cloud/gemini-4-carbon`** immediately after all 29 task artifacts were locked so `serve.py`, `taskbridge.py`, `requirements.txt`, and `harness.py` remained byte-for-byte identical.
 - **Kit Validation Checklist (after switching `submission.yaml` to `google-cloud/gemini-4-carbon`):**
   - `python -m kit validate .`: passes (`ok: agy-ple-frontier, google-cloud/gemini-4-carbon (Gemini 4 Carbon); egress none`).
-  - `python -m kit artifacts .`: reports `artifacts/: 28 of 29 dev tasks usable, 1 empty` and only the expected provenance warning (`changed since the run: submission.yaml`) confirming zero changes to executable harness files since artifact export.
+  - `python -m kit artifacts .`: reports `artifacts/: 28 of 29 dev tasks usable, 1 empty` and only expected post-run config/documentation/figure changes (`STAGE_1_WRITEUP.md`, `figures/*.png`, `scripts/generate_figures.py`, and `submission.yaml`), confirming zero changes to executable harness files (`serve.py`, `taskbridge.py`, `requirements.txt`, `harness.py`) since artifact export.
