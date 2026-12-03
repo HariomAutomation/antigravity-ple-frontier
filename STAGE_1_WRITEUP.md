@@ -2,10 +2,12 @@
 
 **Kaggle Competition:** [Google - Agent Harness on Physical-Engineering's Last Exam](https://www.kaggle.com/competitions/physical-engineerings-last-exam)  
 **Project Repository:** [https://github.com/HariomAutomation/antigravity-ple-frontier](https://github.com/HariomAutomation/antigravity-ple-frontier)  
-**Branch & Harness Base Commit:** `stage2-dev` (`2f64c43` for `serve.py`, `taskbridge.py`, `requirements.txt`, `harness.py`)  
+**Branch & Verification Commits:** `main` (base harness `2f64c43`, 29/29 dev artifacts `9f3b586`, figures `130e01200a794a05489498b3eb4928f1f473aa4b`)  
 **Stage 2 Target Model (`submission.yaml`):** `google-cloud/gemini-4-carbon` (`Gemini 4 Carbon`, `REASONING_EFFORT: "high"`)  
 **Local Dev & Judge Reproduction Model:** `gemini/gemini-3.1-flash-lite-preview`  
 **License:** Apache-2.0
+
+![Antigravity PE Frontier Cover](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/cover_image_ple_frontier.png)
 
 ---
 
@@ -22,6 +24,8 @@ We completed a full **29 / 29 dev-set evaluation** (`trials=1`, `EVAL_ENV_FILE` 
 ---
 
 ## 1. Harness Architecture (`serve.py`)
+
+![Figure 1: Antigravity PE Frontier Harness Architecture](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig1_harness_architecture.png)
 
 `serve.py` implements an evaluation server (`taskbridge.py` WebSocket client/relay at `port 8765`) that decomposes each task into three time-bounded phases:
 
@@ -42,6 +46,8 @@ We completed a full **29 / 29 dev-set evaluation** (`trials=1`, `EVAL_ENV_FILE` 
 ## 2. Genuine 29-Task Dev-Set Evaluation Results
 
 All 29 dev tasks ran end-to-end with Docker isolation (`trials=1`, `NO_NETWORK` agent sandbox + local egress proxy + task-specific MCP servers where defined) on **`gemini/gemini-3.1-flash-lite-preview`**.
+
+![Figure 2: Dev-Set Efficiency and Score Distribution](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig2_score_cost_pareto.png)
 
 ### A. Summary Metrics
 
@@ -106,6 +112,8 @@ All 29 dev tasks ran end-to-end with Docker isolation (`trials=1`, `NO_NETWORK` 
 ---
 
 ## 3. Observed Failure Analysis & Stage 2 Engineering Insights
+
+![Figure 3: Verified Outcome Breakdown Across All 29 Dev Tasks](https://raw.githubusercontent.com/HariomAutomation/antigravity-ple-frontier/130e01200a794a05489498b3eb4928f1f473aa4b/figures/fig3_failure_breakdown.png)
 
 Running the full 29-task benchmark on a lightweight local model exposed four concrete failure patterns and harness improvement opportunities:
 
