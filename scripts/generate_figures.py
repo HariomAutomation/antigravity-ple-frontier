@@ -95,7 +95,7 @@ def generate_fig1_architecture() -> None:
     ax.text(14, 66, "Evaluator & Relay", ha="center", va="center", fontweight="bold", color="#1a237e", fontsize=10.5)
     ax.text(
         14, 54.5,
-        "taskbridge.py :8765\nModel Proxy / Egress\nRETRY_WAITS (5–120 s)\nshorten() Context Guard",
+        "taskbridge.run(solve) on $PORT\nModel Proxy / Egress\nRETRY_WAITS (5–120 s)\nshorten() Context Guard",
         ha="center", va="center", fontsize=8.3, color="#283593", linespacing=1.45,
     )
 
@@ -107,7 +107,7 @@ def generate_fig1_architecture() -> None:
     ax.text(49, 79.5, "Role 1: Read-Only Planner", ha="center", va="center", fontweight="bold", color="#004d40", fontsize=10.2)
     ax.text(
         49, 72.3,
-        "PLAN_SHARE = 0.12 (unused time returns to Worker)\nread_file / list_files / bash / mcp_find (read-only)",
+        "PLAN_SHARE = 0.12 (unused time returns to Worker)\nbash / read_file / mcp_find (read-only)",
         ha="center", va="center", fontsize=8.2, color="#004d40", linespacing=1.35,
     )
 
