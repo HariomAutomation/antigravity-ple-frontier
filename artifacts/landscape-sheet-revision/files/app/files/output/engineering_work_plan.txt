@@ -1,0 +1,34 @@
+Engineering Work Plan: Desert Sage Ranch Phase 3 Landscape Revision (L-4)
+
+1. Governing Documents
+- Clark County Public Works (CCPW) 1st Review Comments (10/09/2026)
+- Current landscape plans (L-1 through L-4)
+- Conditions of Approval (TM-22-500041)
+- DSR_Ph3_Resubmittal_Tracker.xlsx
+
+2. Deliverables Matrix
+- Revised Landscape Sheet L-4
+- Updated Irrigation Demand Worksheet
+- Updated Turf Tabulation Worksheet
+- Annotated Comment Response Matrix
+
+3. Numerical Criteria (Code Limits)
+- Street Frontage Planting: 1 tree per 20 linear feet.
+- Frontage: 4,160 lf.
+- Required Trees: 208 total.
+- Current Trees Shown: 58.
+- Remaining Trees to Add: 150.
+
+4. Implementation Protocol
+- Step 1: Update L-4 planting plan with the additional 150 trees.
+- Step 2: Revise annual irrigation demand and turf tabulation based on updated plant count.
+- Step 3: Perform mandatory QA/QC back-check against DSR_Ph3_QAQC_Checklist.xlsx.
+- Step 4: Finalize the comment response matrix for item L-4.
+- Step 5: Internal review completion by 11/13/2026.
+
+5. Verification Checklist
+- [ ] L-4 revised to show 208 trees?
+- [ ] Irrigation demand updated to reflect increased tree count?
+- [ ] QA/QC checklist signed off?
+- [ ] Comment response matrix updated for L-4?
+- [ ] Internal review deadline (11/13/2026) met?

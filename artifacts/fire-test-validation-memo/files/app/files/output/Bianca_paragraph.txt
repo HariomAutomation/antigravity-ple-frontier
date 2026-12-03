@@ -1,0 +1,3 @@
+Bianca,
+
+The E119 companion simulation for OAS-WUI-01_revC is validated against the revised Red Butte test data. The single-point endurance prediction of 131 min compares within 2 min of the 129 min test result. I have authored the validation memo, so we are in a position to finalize the Phase 1 report.
